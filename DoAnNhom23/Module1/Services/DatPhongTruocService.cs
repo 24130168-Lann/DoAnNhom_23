@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using DoAnNhom23.Data;
+using DoAnNhom23.Module1.Enums;
 using DoAnNhom23.Module1.Models;
 using DoAnNhom23.Module1.Repositories;
 using DoAnNhom23.Module1.Results;

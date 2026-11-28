@@ -52,5 +52,46 @@ public class ChiTietDatPhongRepository
         cmd.ThemGio("$ci", c.CheckinThucTe);
         return (long)cmd.ExecuteScalar()!;
     }
+    // Ghi check-in cho một dòng phòng; trả về số dòng bị ảnh hưởng (0 = dòng không còn hợp lệ)
+    public static int GhiCheckIn(SqliteConnection conn, long chiTietId, long phongId, DateTime now)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE CHI_TIET_DAT_PHONG SET phong_id = $ph, checkin_thuc_te = $now
+        WHERE id = $id AND checkin_thuc_te IS NULL AND huy_luc IS NULL";
+        cmd.Them("$ph", phongId);
+        cmd.ThemGio("$now", now);
+        cmd.Them("$id", chiTietId);
+        return cmd.ExecuteNonQuery();
+    }
+
+// Gán phòng cho dòng chưa nhận; phongId = null nghĩa là bỏ gán
+    public static int GanPhong(SqliteConnection conn, long chiTietId, long? phongId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE CHI_TIET_DAT_PHONG SET phong_id = $ph
+        WHERE id = $id AND checkin_thuc_te IS NULL AND huy_luc IS NULL";
+        cmd.Them("$ph", phongId);
+        cmd.Them("$id", chiTietId);
+        return cmd.ExecuteNonQuery();
+    }
+    //thêm: dùng cho DP-09
+    public static int BoGanPhongTheoDatPhong(SqliteConnection conn, long datPhongId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE CHI_TIET_DAT_PHONG SET phong_id = NULL WHERE dat_phong_id = $id AND checkin_thuc_te IS NULL";
+        cmd.Them("$id", datPhongId);
+        return cmd.ExecuteNonQuery();
+    }
+
+    public static int GhiNoShow(SqliteConnection conn, long chiTietId, DateTime now, long cocGiuLai)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE CHI_TIET_DAT_PHONG SET huy_luc = $now, phong_id = NULL, coc_giu_lai = $coc
+        WHERE id = $id AND checkin_thuc_te IS NULL AND checkout_thuc_te IS NULL AND huy_luc IS NULL";
+        cmd.ThemGio("$now", now);
+        cmd.Them("$coc", cocGiuLai);
+        cmd.Them("$id", chiTietId);
+        return cmd.ExecuteNonQuery();
+    }
 
 }

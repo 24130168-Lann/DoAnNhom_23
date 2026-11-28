@@ -1,4 +1,5 @@
-namespace DoAnNhom23;
+
+namespace DoAnNhom23.Module1.Enums;
 
 public enum LyDoHuy
 {

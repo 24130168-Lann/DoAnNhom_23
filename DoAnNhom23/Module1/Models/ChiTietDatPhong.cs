@@ -1,3 +1,8 @@
+using DoAnNhom23.Data;
+using DoAnNhom23.Module1.Enums;
+using Microsoft.Data.Sqlite;
+
+
 namespace DoAnNhom23.Module1.Models;
 //Nguyễn Thị Hoài Lan
 //một phòng trong 1 đặt phòng (dòng phòng)
@@ -30,6 +35,26 @@ public class ChiTietDatPhong
         if (CheckinThucTe == null) return TrangThaiDongPhong.CHUA_NHAN;
         if (CheckoutThucTe == null) return TrangThaiDongPhong.DANG_O;
         return TrangThaiDongPhong.DA_TRA;
+    }
+    
+    //thêm: bỏ gán đặt phòng khi mà no show
+    public static int BoGanPhongTheoDatPhong(SqliteConnection conn, long datPhongId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE CHI_TIET_DAT_PHONG SET phong_id = NULL WHERE dat_phong_id = $id AND checkin_thuc_te IS NULL";
+        cmd.Them("$id", datPhongId);
+        return cmd.ExecuteNonQuery();
+    }
+
+    public static int GhiNoShow(SqliteConnection conn, long chiTietId, DateTime now, long cocGiuLai)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE CHI_TIET_DAT_PHONG SET huy_luc = $now, phong_id = NULL, coc_giu_lai = $coc
+        WHERE id = $id AND checkin_thuc_te IS NULL AND checkout_thuc_te IS NULL AND huy_luc IS NULL";
+        cmd.ThemGio("$now", now);
+        cmd.Them("$coc", cocGiuLai);
+        cmd.Them("$id", chiTietId);
+        return cmd.ExecuteNonQuery();
     }
     
 }

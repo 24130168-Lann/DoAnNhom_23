@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+
+using DoAnNhom23.Module1.Enums;
 namespace DoAnNhom23.Module1.Models;
 public class DatPhong
 {
@@ -33,4 +35,7 @@ public class DatPhong
     public string? TkHoanSo { get; set; }
     public string? TkHoanNganHang { get; set; }
     public string? NoiDungHoanCoc { get; set; }
+    
+    
+    public DateTime LayMocNoShow() => GioGiuPhongDen ?? NgayDen.Date.AddDays(1).AddSeconds(-1);
 }

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using DoAnNhom23.Data;
+using DoAnNhom23.Module1.Enums;
 using DoAnNhom23.Module1.Models;
 namespace DoAnNhom23;
 
@@ -77,6 +78,58 @@ public class DatPhongRepository
         WHERE d.trang_thai = 'CHO_COC' AND k.so_dien_thoai = $sdt";
         cmd.Them("$sdt", soDienThoai);
         return (long)cmd.ExecuteScalar()! > 0;
+    }
+    //gia hạn
+    public static int CapNhatNgayDi(SqliteConnection conn, long datPhongId, DateTime ngayDiMoi)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE DAT_PHONG SET ngay_di = $di
+        WHERE id = $id AND trang_thai IN ('DA_DAT', 'DANG_O')";
+        cmd.ThemGio("$di", ngayDiMoi);
+        cmd.Them("$id", datPhongId);
+        return cmd.ExecuteNonQuery();
+    }
+    
+    
+    //này là để phục vụ cho DP-08
+    public static int Huy(SqliteConnection conn, long id, LyDoHuy ly, string? ghiChu, DateTime now, long tienHoan)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE DAT_PHONG SET
+                     trang_thai = 'DA_HUY', ly_do_huy = $ly, thoi_diem_huy = $now,
+                     ghi_chu_huy = $gc, tien_coc_hoan = $tienHoan,
+                     ma_hoan_coc = CASE WHEN $tienHoan > 0 THEN 'HC-' || ma_dat_phong END,
+                     thoi_diem_hoan_coc = CASE WHEN $tienHoan > 0 THEN $now END,
+                     noi_dung_hoan_coc = CASE WHEN $tienHoan > 0
+                     THEN 'HOAN TRA COC CHO QUY KHACH' || tk_hoan_ten || ' ' || ma_dat_phong END
+                     WHERE id = $id AND trang_thai IN ('CHO_COC', 'DA_DAT')";
+        cmd.Them("$ly", ly.ToString());
+        cmd.ThemGio("$now", now);
+        cmd.Them("$gc", ghiChu);
+        cmd.Them("$tienHoan", tienHoan);
+        cmd.Them("$id", id);
+        return cmd.ExecuteNonQuery();
+    }
+    //này trong tài liệu nghiệp vụ mục DP-09 
+    public static int DatGioGiuPhong(SqliteConnection conn, long id, DateTime gio)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE DAT_PHONG SET gio_giu_phong_den = $gio
+        WHERE id = $id AND trang_thai IN ('DA_DAT', 'DANG_O')";
+        cmd.ThemGio("$gio", gio);
+        cmd.Them("$id", id);
+        return cmd.ExecuteNonQuery();
+    }
+//cũng vậy
+    public static int HuyNoShow(SqliteConnection conn, long id, DateTime now)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"UPDATE DAT_PHONG SET trang_thai = 'DA_HUY', ly_do_huy = 'NO_SHOW',
+            thoi_diem_huy = $now, tien_coc_hoan = 0
+        WHERE id = $id AND trang_thai = 'DA_DAT'";
+        cmd.ThemGio("$now", now);
+        cmd.Them("$id", id);
+        return cmd.ExecuteNonQuery();
     }
 
 }

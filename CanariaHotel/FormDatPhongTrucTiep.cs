@@ -22,14 +22,13 @@ namespace CanariaHotel
         private readonly Color _selectedFill = ColorTranslator.FromHtml("#F7FAFE");
         private const string FontName = "Segoe UI";
 
-        private readonly DateTime _checkInTime = DateTime.Now;
+        private DateTime _checkInTime = DoAnNhom23.Data.DongHo.Bay();
         private readonly List<RoomTypeSelection> _roomSelections = new List<RoomTypeSelection>();
 
         private Panel _hourlyCard = null!;
         private Panel _dailyCard = null!;
         private Panel _roomPreview = null!;
-        private PictureBox _roomPreviewPicture = null!;
-        private Label _roomPreviewPlaceholder = null!;
+        private RoomImagePanel _roomPreviewPicture = null!;
         private Label _hoursValueLabel = null!;
         private DateTimePicker _returnDateInput = null!;
         private ComboBox _returnTimeInput = null!;
@@ -52,6 +51,84 @@ namespace CanariaHotel
 
         // Form đặt phòng được hiển thị bên trong cửa sổ chính, không mở cửa sổ mới.
         public event EventHandler? BackRequested;
+        public event EventHandler<RoomSelectionConfirmedEventArgs>? RoomSelectionConfirmed;
+
+        private Control? _bookingRoot;
+        private FormChonPhong? _roomSelectionView;
+        private FormThongTinKhach? _guestInformationView;
+        private FormXacNhanThanhToan? _paymentConfirmationView;
+
+        // Các sự kiện dữ liệu để tầng nghiệp vụ/SQLite có thể tiếp nhận sau này.
+        public event EventHandler<GuestInformationConfirmedEventArgs>? GuestInformationConfirmed;
+        public event EventHandler<WalkInBookingConfirmationEventArgs>? BookingAndCheckInConfirmed;
+
+        // Bảng ảnh dùng kiểu Cover: lấp đầy khung, giữ tỷ lệ và crop cân đối.
+        private sealed class RoomImagePanel : Panel
+        {
+            // Dùng field thay vì property để WinForms Designer không cố
+            // tuần tự hóa Image/Action khi phân tích UserControl.
+            public Image? SourceImage;
+            public string PlaceholderText = "Chưa có hình ảnh";
+            public Action<Graphics>? OverlayPainter;
+
+            public RoomImagePanel()
+            {
+                DoubleBuffered = true;
+                SetStyle(
+                    ControlStyles.AllPaintingInWmPaint |
+                    ControlStyles.OptimizedDoubleBuffer |
+                    ControlStyles.ResizeRedraw |
+                    ControlStyles.UserPaint,
+                    true);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+
+                Rectangle bounds = ClientRectangle;
+                if (bounds.Width <= 0 || bounds.Height <= 0)
+                    return;
+
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                if (SourceImage == null)
+                {
+                    g.Clear(BackColor);
+                    using var font = new Font("Segoe UI", 9F, FontStyle.Regular);
+                    TextRenderer.DrawText(
+                        g,
+                        PlaceholderText,
+                        font,
+                        bounds,
+                        ColorTranslator.FromHtml("#687A91"),
+                        TextFormatFlags.HorizontalCenter |
+                        TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.EndEllipsis);
+                }
+                else
+                {
+                    float scale = Math.Max(
+                        bounds.Width / (float)SourceImage.Width,
+                        bounds.Height / (float)SourceImage.Height);
+
+                    float drawWidth = SourceImage.Width * scale;
+                    float drawHeight = SourceImage.Height * scale;
+                    float x = bounds.X + (bounds.Width - drawWidth) / 2F;
+                    float y = bounds.Y + (bounds.Height - drawHeight) / 2F;
+
+                    GraphicsState state = g.Save();
+                    g.SetClip(bounds);
+                    g.DrawImage(SourceImage, new RectangleF(x, y, drawWidth, drawHeight));
+                    g.Restore(state);
+                }
+
+                OverlayPainter?.Invoke(g);
+            }
+        }
 
         private sealed class RoomTypeSelection
         {
@@ -79,7 +156,7 @@ namespace CanariaHotel
             Dock = DockStyle.Fill;
             BackColor = _page;
             Font = new Font(FontName, 10F, FontStyle.Regular);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.Inherit;
             DoubleBuffered = true;
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint |
@@ -92,19 +169,17 @@ namespace CanariaHotel
             UpdateSummary();
         }
 
-        // -----------------------------------------------------------------
-        // ASSETS
-        // -----------------------------------------------------------------
+
         private void LoadImageAssets()
         {
-            _logoImage = LoadAsset("logoca.jpg");
+            _logoImage = LoadAsset("logoca-crop.png") ?? LoadAsset("logoca.jpg");
             _bannerImage = LoadAsset("sanhkhachsan-banner.jpg") ?? LoadAsset("sanhkhachsan.jpg");
 
             // Mỗi loại phòng sử dụng một ảnh có sẵn trong Assets.
-            _standardRoomImage = LoadAsset("phongkhachsan1.jpg");
-            _doubleRoomImage = LoadAsset("phongkhachsan2.jpg");
-            _middleRoomImage = LoadAsset("phongkhachsan3.jpg");
-            _vipRoomImage = LoadAsset("phongkhachsan.jpg");
+            _standardRoomImage = LoadAsset("phongkhachsan1.jpg") ?? LoadAsset("phongkhachsan2.jpg");
+            _doubleRoomImage = LoadAsset("phongkhachsan2.jpg") ?? LoadAsset("phongkhachsan1.jpg");
+            _middleRoomImage = LoadAsset("phongkhachsan3.jpg") ?? LoadAsset("phongkhachsan.jpg");
+            _vipRoomImage = LoadAsset("phongkhachsan.jpg") ?? LoadAsset("phongkhachsan3.jpg");
         }
 
         private Image? LoadAsset(string fileName)
@@ -146,7 +221,8 @@ namespace CanariaHotel
         // -----------------------------------------------------------------
         // ROOT LAYOUT – chia vùng cố định và vùng co giãn để tránh chồng chữ khi đổi kích thước.
         // -----------------------------------------------------------------
-                private void BuildInterface()
+        
+        private void BuildInterface()
         {
             var root = new TableLayoutPanel
             {
@@ -159,232 +235,25 @@ namespace CanariaHotel
                 Padding = Padding.Empty
             };
 
-            // Header và progress gọn hơn để nhường diện tích cho nội dung.
-            // Vẫn giữ đủ khoảng thở và footer mảnh theo mẫu tham chiếu.
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 108F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, CanariaScreenChrome.HeaderHeight));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, CanariaScreenChrome.ProgressHeight));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, CanariaScreenChrome.FooterHeight));
 
-            root.Controls.Add(BuildHeader(), 0, 0);
-            root.Controls.Add(BuildProgress(), 0, 1);
+            root.Controls.Add(CanariaScreenChrome.BuildHeader(_logoImage, _bannerImage), 0, 0);
+            root.Controls.Add(CanariaScreenChrome.BuildProgress(1), 0, 1);
             root.Controls.Add(BuildMainContent(), 0, 2);
-            root.Controls.Add(BuildFooter(), 0, 3);
+            root.Controls.Add(CanariaScreenChrome.BuildFooter(_page), 0, 3);
 
+            _bookingRoot = root;
             Controls.Add(root);
-        }
-
-        // -----------------------------------------------------------------
-        // HEADER - THƯƠNG HIỆU VÀ ẢNH SẢNH
-        // -----------------------------------------------------------------
-                private Control BuildHeader()
-        {
-            var header = new Panel
-            {
-                Name = "pnlHeaderCanaria",
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Padding = new Padding(30, 8, 30, 8)
-            };
-
-            // Banner sảnh dùng ảnh thật trong Assets, làm nền mờ nhẹ để
-            // logo và slogan vẫn là lớp thông tin chính.
-            header.Paint += (_, e) =>
-            {
-                e.Graphics.Clear(Color.White);
-                e.Graphics.SmoothingMode = SmoothingMode.HighQuality;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-
-                if (_bannerImage != null && header.Width > 520)
-                {
-                    var destination = new Rectangle(390, 0, Math.Max(1, header.Width - 650), header.Height);
-                    DrawImageCover(e.Graphics, _bannerImage, destination, 0.78F);
-
-                    // Làm mềm mép trái ảnh để chuyển mượt từ logo sang ảnh sảnh.
-                    using var leftFade = new LinearGradientBrush(
-                        new Rectangle(350, 0, 330, header.Height),
-                        Color.White,
-                        Color.FromArgb(0, Color.White),
-                        LinearGradientMode.Horizontal);
-                    e.Graphics.FillRectangle(leftFade, 350, 0, 330, header.Height);
-
-                    // Vùng sau slogan sáng hơn để chữ không bị chìm.
-                    using var rightFade = new LinearGradientBrush(
-                        new Rectangle(Math.Max(390, header.Width - 500), 0, 500, header.Height),
-                        Color.FromArgb(0, Color.White),
-                        Color.FromArgb(210, Color.White),
-                        LinearGradientMode.Horizontal);
-                    e.Graphics.FillRectangle(rightFade,
-                        Math.Max(390, header.Width - 500), 0, 500, header.Height);
-                }
-            };
-
-            var logo = new PictureBox
-            {
-                Name = "picLogoCanaria",
-                Size = new Size(82, 86),
-                Location = new Point(24, 14),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BackColor = Color.Transparent,
-                Image = _logoImage
-            };
-
-            var brand = MakeLabel("Canaria", 34F, _navy, false);
-            brand.Font = new Font("Palatino Linotype", 34F, FontStyle.Regular);
-            brand.Location = new Point(118, 12);
-            brand.Size = new Size(218, 48);
-            brand.TextAlign = ContentAlignment.MiddleLeft;
-
-            var brandSub = MakeLabel("B O U T I Q U E   H O T E L", 8.5F, _navyMuted, false);
-            brandSub.Location = new Point(125, 62);
-            brandSub.Size = new Size(220, 18);
-            brandSub.TextAlign = ContentAlignment.MiddleLeft;
-
-            var divider = new Panel
-            {
-                Name = "pnlPhanCachLogo",
-                BackColor = ColorTranslator.FromHtml("#AEBED0"),
-                Size = new Size(1, 72),
-                Location = new Point(360, 24)
-            };
-
-            var tagline = MakeLabel("Trải nghiệm lưu trú\ntrọn vẹn hơn", 20F, _navy, false);
-            tagline.Font = new Font("Palatino Linotype", 20F, FontStyle.Italic);
-            tagline.Size = new Size(295, 78);
-            tagline.Location = new Point(Math.Max(390, header.ClientSize.Width - 325), 16);
-            tagline.TextAlign = ContentAlignment.MiddleCenter;
-            tagline.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            tagline.AutoEllipsis = false;
-            header.Resize += (_, _) =>
-                tagline.Left = Math.Max(390, header.ClientSize.Width - tagline.Width - 12);
-
-            header.Controls.Add(logo);
-            header.Controls.Add(brand);
-            header.Controls.Add(brandSub);
-            header.Controls.Add(divider);
-            header.Controls.Add(tagline);
-
-            var bottomLine = new Panel
-            {
-                Dock = DockStyle.Bottom,
-                Height = 1,
-                BackColor = _border
-            };
-            header.Controls.Add(bottomLine);
-
-            return header;
         }
 
         // -----------------------------------------------------------------
         // PROGRESS INDICATOR
         // -----------------------------------------------------------------
-                private Control BuildProgress()
-        {
-            var progress = new Panel
-            {
-                Name = "pnlTienTrinh",
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Padding = new Padding(150, 4, 150, 3)
-            };
-
-            var grid = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 4,
-                RowCount = 1,
-                BackColor = Color.White,
-                Margin = Padding.Empty,
-                Padding = Padding.Empty
-            };
-
-            for (int i = 0; i < 4; i++)
-                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
-
-            grid.Controls.Add(CreateProgressStep(1, "Hình thức thuê & nhu cầu phòng", true), 0, 0);
-            grid.Controls.Add(CreateProgressStep(2, "Chọn phòng", false), 1, 0);
-            grid.Controls.Add(CreateProgressStep(3, "Thông tin khách lưu trú", false), 2, 0);
-            grid.Controls.Add(CreateProgressStep(4, "Xác nhận", false), 3, 0);
-
-            progress.Controls.Add(grid);
-            return progress;
-        }
-
-                private Control CreateProgressStep(int number, string title, bool active)
-        {
-            var cell = new Panel
-            {
-                Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Padding = new Padding(2, 1, 4, 2)
-            };
-
-            // Đường nối giữa các bước, nằm phía sau vòng tròn và nhãn.
-            if (number < 4)
-            {
-                var connector = new Panel
-                {
-                    BackColor = _border,
-                    Height = 1,
-                    Width = 64,
-                    Location = new Point(0, 29),
-                    Anchor = AnchorStyles.Top | AnchorStyles.Right
-                };
-                cell.Controls.Add(connector);
-                cell.Resize += (_, _) =>
-                    connector.Left = Math.Max(90, cell.ClientSize.Width - 72);
-                connector.SendToBack();
-            }
-
-            var circle = new Panel
-            {
-                Name = "pnlBuoc" + number,
-                Size = new Size(44, 44),
-                Location = new Point(4, 3),
-                BackColor = Color.Transparent
-            };
-            circle.Paint += (_, e) =>
-            {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using var fill = new SolidBrush(active ? _navy : Color.White);
-                using var outline = new Pen(active ? _navy : _border, 1.35F);
-                e.Graphics.FillEllipse(fill, 1, 1, 41, 41);
-                e.Graphics.DrawEllipse(outline, 1, 1, 41, 41);
-                using var font = new Font(FontName, 13F, FontStyle.Bold);
-                TextRenderer.DrawText(e.Graphics, number.ToString(), font,
-                    new Rectangle(0, 0, 44, 44),
-                    active ? Color.White : _navy,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
-
-            var label = MakeLabel(title, 10.6F, active ? _navy : _navyMuted, active);
-            label.Location = new Point(58, 4);
-            label.Size = new Size(250, 42);
-            label.TextAlign = ContentAlignment.MiddleLeft;
-            label.AutoEllipsis = true;
-            label.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cell.Resize += (_, _) => label.Width = Math.Max(90, cell.ClientSize.Width - 126);
-
-            cell.Controls.Add(circle);
-            cell.Controls.Add(label);
-
-            if (active)
-            {
-                var underline = new Panel
-                {
-                    BackColor = _navy,
-                    Height = 2,
-                    Location = new Point(58, 53),
-                    Width = Math.Min(250, Math.Max(100, cell.ClientSize.Width - 130)),
-                    Anchor = AnchorStyles.Left | AnchorStyles.Bottom
-                };
-                cell.Controls.Add(underline);
-            }
-
-            return cell;
-        }
-
-                private Control BuildMainContent()
+        
+        private Control BuildMainContent()
         {
             var body = new TableLayoutPanel
             {
@@ -392,7 +261,7 @@ namespace CanariaHotel
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
                 RowCount = 1,
-                Padding = new Padding(32, 10, 32, 10),
+                Padding = new Padding(26, 6, 26, 6),
                 BackColor = _page,
                 Margin = Padding.Empty
             };
@@ -402,60 +271,56 @@ namespace CanariaHotel
 
             body.Controls.Add(BuildLeftContent(), 0, 0);
 
-            // Bảng tóm tắt không kéo dài hết chiều cao màn hình.
-            // Giữ đúng tỷ lệ gọn như mẫu: tập trung vào ảnh, thông tin và lưu ý cọc.
             var summaryHost = new Panel
             {
                 Name = "pnlKhungTomTat",
                 Dock = DockStyle.Fill,
                 BackColor = Color.Transparent,
-                Padding = new Padding(8, 3, 0, 0),
+                Padding = new Padding(8, 2, 0, 0),
                 Margin = Padding.Empty
             };
 
             var summary = BuildSummary();
-            summary.Dock = DockStyle.Top;
-            summary.Height = 574;
+            summary.Dock = DockStyle.Fill;
             summaryHost.Controls.Add(summary);
 
             body.Controls.Add(summaryHost, 1, 0);
             return body;
         }
 
-                private Control BuildLeftContent()
+
+        private Control BuildLeftContent()
         {
+            // Không dùng một hàng spacer 6% ở giữa vì khi cửa sổ thấp,
+            // hàng này lấy mất chiều cao cần thiết của thẻ phòng và chân trang.
+            // Hai vùng nội dung chính chia toàn bộ phần chiều cao còn lại.
             var left = new TableLayoutPanel
             {
                 Name = "pnlNoiDungBenTrai",
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 6,
+                RowCount = 5,
                 BackColor = _page,
-                Padding = new Padding(10, 0, 22, 0),
+                Padding = new Padding(8, 0, 18, 0),
                 Margin = Padding.Empty
             };
 
-            // Chiều cao được cân theo cửa sổ desktop: tiêu đề 80,
-            // lựa chọn thuê 222, tiêu đề loại phòng 42, thẻ phòng có ảnh 216,
-            // khoảng thở co giãn và hàng nút 56.
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 80F));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 222F));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 216F));
-            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
 
             left.Controls.Add(BuildSectionHeading(), 0, 0);
             left.Controls.Add(BuildRentalCards(), 0, 1);
             left.Controls.Add(BuildRoomHeading(), 0, 2);
             left.Controls.Add(BuildRoomCards(), 0, 3);
-            left.Controls.Add(new Panel { Dock = DockStyle.Fill, BackColor = _page }, 0, 4);
-            left.Controls.Add(BuildActions(), 0, 5);
+            left.Controls.Add(BuildActions(), 0, 4);
 
             return left;
         }
 
-                private Control BuildSectionHeading()
+        private Control BuildSectionHeading()
         {
             var panel = new Panel
             {
@@ -465,31 +330,32 @@ namespace CanariaHotel
             };
 
             var bedIcon = CreateIcon(IconKind.Bed, 34);
-            bedIcon.Location = new Point(2, 13);
+            bedIcon.Location = new Point(2, 8);
             bedIcon.Size = new Size(38, 36);
 
             var title = MakeLabel("Chọn hình thức thuê", 22F, _navy, true);
             title.Font = new Font("Palatino Linotype", 22F, FontStyle.Bold);
-            title.Location = new Point(50, 7);
-            title.Size = new Size(570, 43);
+            title.Location = new Point(50, 1);
+            title.Size = new Size(570, 38);
             title.TextAlign = ContentAlignment.MiddleLeft;
 
-            var clockIcon = CreateIcon(IconKind.Clock, 22);
-            clockIcon.Location = new Point(9, 57);
-            clockIcon.Size = new Size(22, 22);
+            var clockIcon = CreateIcon(IconKind.Clock, 20);
+            clockIcon.Location = new Point(9, 42);
+            clockIcon.Size = new Size(20, 20);
 
             var time = MakeLabel(
                 "Thời điểm nhận phòng: " + _checkInTime.ToString("HH:mm 'ngày' dd/MM/yyyy") +
                 "   (tự động ghi nhận khi xác nhận)",
-                10.3F,
+                10.1F,
                 _navyMuted,
                 false);
-            time.Location = new Point(42, 54);
-            time.Size = new Size(820, 27);
+            time.Location = new Point(42, 39);
+            time.Size = new Size(820, 24);
             time.TextAlign = ContentAlignment.MiddleLeft;
             time.AutoEllipsis = true;
             time.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
-            panel.Resize += (_, _) => time.Width = Math.Max(200, panel.ClientSize.Width - 50);
+            panel.Resize += (_, _) =>
+                time.Width = Math.Max(200, panel.ClientSize.Width - 50);
 
             panel.Controls.Add(bedIcon);
             panel.Controls.Add(title);
@@ -498,7 +364,7 @@ namespace CanariaHotel
             return panel;
         }
 
-                private Control BuildRoomHeading()
+        private Control BuildRoomHeading()
         {
             var panel = new Panel
             {
@@ -544,11 +410,11 @@ namespace CanariaHotel
 
             grid.Controls.Add(_hourlyCard, 0, 0);
             grid.Controls.Add(_dailyCard, 1, 0);
-            SetRentalMode(true);
+            SetRentalMode(_hourlySelected);
             return grid;
         }
 
-                private Panel BuildHourlyCard()
+        private Panel BuildHourlyCard()
         {
             var card = CreateSelectableCard(true);
             card.Name = "pnlThueTheoGio";
@@ -564,26 +430,26 @@ namespace CanariaHotel
                 Padding = new Padding(8, 0, 8, 0),
                 Margin = Padding.Empty
             };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             var icon = CreateIcon(IconKind.Clock, 36);
             icon.Dock = DockStyle.Fill;
 
-            var title = MakeLabel("Thuê theo giờ", 20F, _navy, true);
-            title.Font = new Font("Palatino Linotype", 20F, FontStyle.Bold);
+            var title = MakeLabel("Thuê theo giờ", 18.5F, _navy, true);
+            title.Font = new Font("Palatino Linotype", 18.5F, FontStyle.Bold);
             title.Dock = DockStyle.Fill;
             title.TextAlign = ContentAlignment.MiddleCenter;
 
-            var desc = MakeLabel("Phù hợp cho nhu cầu nghỉ ngắn hạn", 10.8F, _navyMuted, false);
+            var desc = MakeLabel("Phù hợp cho nhu cầu nghỉ ngắn hạn", 10.2F, _navyMuted, false);
             desc.Dock = DockStyle.Fill;
             desc.TextAlign = ContentAlignment.MiddleCenter;
 
-            var hoursTitle = MakeLabel("Số giờ dự kiến lưu trú", 10.7F, _navy, false);
+            var hoursTitle = MakeLabel("Số giờ dự kiến lưu trú", 10.2F, _navy, false);
             hoursTitle.Dock = DockStyle.Fill;
             hoursTitle.TextAlign = ContentAlignment.MiddleCenter;
 
@@ -596,12 +462,16 @@ namespace CanariaHotel
                 BackColor = Color.Transparent
             };
             var infoIcon = CreateIcon(IconKind.Information, 19);
-            infoIcon.Location = new Point(15, 6);
-            infoIcon.Size = new Size(20, 20);
+            infoIcon.Location = new Point(15, 3);
+            infoIcon.Size = new Size(18, 18);
 
-            var note = MakeLabel("Thời gian trả phòng dự kiến phải trong cùng ngày.", 10F, _navyMuted, false);
-            note.Location = new Point(43, 2);
-            note.Size = new Size(500, 28);
+            string hourlyNote = GetMaximumHourlyHours() <= 0
+                ? "Không còn đủ thời lượng thuê theo giờ trong ngày. Bạn có thể chọn chế độ này, nhưng không thể tiếp tục nếu giờ trả sang ngày mới."
+                : "Thời gian trả phòng dự kiến phải trong cùng ngày.";
+
+            var note = MakeLabel(hourlyNote, 9.6F, _navyMuted, false);
+            note.Location = new Point(43, 0);
+            note.Size = new Size(500, 24);
             note.TextAlign = ContentAlignment.MiddleLeft;
             note.AutoEllipsis = true;
 
@@ -611,7 +481,7 @@ namespace CanariaHotel
             {
                 infoIcon.Left = 14;
                 note.Left = 42;
-                note.Width = Math.Max(120, notePanel.ClientSize.Width - 52);
+                note.Width = Math.Max(120, notePanel.ClientSize.Width - 54);
             };
 
             layout.Controls.Add(icon, 0, 0);
@@ -626,7 +496,7 @@ namespace CanariaHotel
             return card;
         }
 
-                private Control BuildHourStepper()
+        private Control BuildHourStepper()
         {
             var host = new Panel
             {
@@ -634,21 +504,26 @@ namespace CanariaHotel
             };
 
             var minus = MakeSmallButton("−");
-            minus.Size = new Size(56, 38);
+            var plus = MakeSmallButton("+");
+
+            minus.Size = new Size(54, 30);
             minus.Location = new Point(0, 0);
+            minus.Enabled = _hours > 1;
             minus.Click += (_, _) =>
             {
                 SetRentalMode(true);
                 if (_hours > 1)
                     _hours--;
                 UpdateHoursLabel();
+                plus.Enabled = _hours < Math.Max(1, GetMaximumHourlyHours());
+                minus.Enabled = _hours > 1;
                 UpdateSummary();
             };
 
             var valueBox = new Panel
             {
-                Size = new Size(108, 38),
-                Location = new Point(56, 0),
+                Size = new Size(108, 30),
+                Location = new Point(54, 0),
                 BackColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle
             };
@@ -658,16 +533,18 @@ namespace CanariaHotel
             _hoursValueLabel.TextAlign = ContentAlignment.MiddleCenter;
             valueBox.Controls.Add(_hoursValueLabel);
 
-            var plus = MakeSmallButton("+");
-            plus.Size = new Size(56, 38);
-            plus.Location = new Point(164, 0);
+            plus.Size = new Size(54, 30);
+            plus.Location = new Point(162, 0);
+            plus.Enabled = _hours < Math.Max(1, GetMaximumHourlyHours());
             plus.Click += (_, _) =>
             {
                 SetRentalMode(true);
-                int maxHours = Math.Max(1, 23 - _checkInTime.Hour);
-                if (_hours < Math.Min(12, maxHours))
+                int maxHours = Math.Min(12, GetMaximumHourlyHours());
+                if (maxHours > 0 && _hours < maxHours)
                     _hours++;
                 UpdateHoursLabel();
+                plus.Enabled = _hours < Math.Max(1, GetMaximumHourlyHours());
+                minus.Enabled = _hours > 1;
                 UpdateSummary();
             };
 
@@ -676,11 +553,11 @@ namespace CanariaHotel
             host.Controls.Add(plus);
             host.Resize += (_, _) =>
             {
-                int totalWidth = 220;
+                int totalWidth = 216;
                 int startX = Math.Max(0, (host.ClientSize.Width - totalWidth) / 2);
                 minus.Left = startX;
-                valueBox.Left = startX + 56;
-                plus.Left = startX + 164;
+                valueBox.Left = startX + 54;
+                plus.Left = startX + 162;
             };
             return host;
         }
@@ -691,7 +568,7 @@ namespace CanariaHotel
                 _hoursValueLabel.Text = _hours.ToString();
         }
 
-                private Panel BuildDailyCard()
+        private Panel BuildDailyCard()
         {
             var card = CreateSelectableCard(false);
             card.Name = "pnlThueTheoNgay";
@@ -707,21 +584,21 @@ namespace CanariaHotel
                 Padding = new Padding(8, 0, 8, 2),
                 Margin = Padding.Empty
             };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             var icon = CreateIcon(IconKind.Calendar, 36);
             icon.Dock = DockStyle.Fill;
 
-            var title = MakeLabel("Thuê theo ngày", 20F, _navy, true);
-            title.Font = new Font("Palatino Linotype", 20F, FontStyle.Bold);
+            var title = MakeLabel("Thuê theo ngày", 18.5F, _navy, true);
+            title.Font = new Font("Palatino Linotype", 18.5F, FontStyle.Bold);
             title.Dock = DockStyle.Fill;
             title.TextAlign = ContentAlignment.MiddleCenter;
 
-            var desc = MakeLabel("Nghỉ dưỡng thoải mái, đầy đủ tiện nghi", 10.8F, _navyMuted, false);
+            var desc = MakeLabel("Nghỉ dưỡng thoải mái, đầy đủ tiện nghi", 10.2F, _navyMuted, false);
             desc.Dock = DockStyle.Fill;
             desc.TextAlign = ContentAlignment.MiddleCenter;
 
@@ -736,12 +613,12 @@ namespace CanariaHotel
             labels.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             labels.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
 
-            var dateLabel = MakeLabel("Ngày trả dự kiến", 10.8F, _navy, false);
+            var dateLabel = MakeLabel("Ngày trả dự kiến", 10.0F, _navy, false);
             dateLabel.Dock = DockStyle.Fill;
             dateLabel.TextAlign = ContentAlignment.BottomLeft;
             dateLabel.Padding = new Padding(12, 0, 0, 3);
 
-            var timeLabel = MakeLabel("Giờ trả dự kiến", 10.8F, _navy, false);
+            var timeLabel = MakeLabel("Giờ trả dự kiến", 10.0F, _navy, false);
             timeLabel.Dock = DockStyle.Fill;
             timeLabel.TextAlign = ContentAlignment.BottomLeft;
             timeLabel.Padding = new Padding(12, 0, 0, 3);
@@ -780,8 +657,8 @@ namespace CanariaHotel
                 Name = "cboGioTraDuKien",
                 Dock = DockStyle.Fill,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font(FontName, 10.7F),
+                FlatStyle = FlatStyle.Standard,
+                Font = new Font(FontName, 10.2F),
                 BackColor = Color.White,
                 Margin = new Padding(10, 2, 7, 2),
                 IntegralHeight = false,
@@ -806,8 +683,18 @@ namespace CanariaHotel
             return card;
         }
 
+        private int GetMaximumHourlyHours()
+        {
+            // Giới hạn ở 23:59:59.999... để thời điểm trả vẫn thuộc cùng ngày.
+            DateTime lastMomentOfDay = _checkInTime.Date.AddDays(1).AddTicks(-1);
+            double remainingHours = (lastMomentOfDay - _checkInTime).TotalHours;
+            return Math.Max(0, Math.Min(12, (int)Math.Floor(remainingHours)));
+        }
+
         private void SetRentalMode(bool hourly)
         {
+            // Không chặn việc chọn thẻ thuê theo giờ dựa trên giờ hệ thống.
+            // Điều kiện kết thúc trong cùng ngày được kiểm tra khi khách bấm tiếp tục.
             _hourlySelected = hourly;
             UpdateSelectableCard(_hourlyCard, hourly);
             UpdateSelectableCard(_dailyCard, !hourly);
@@ -852,15 +739,14 @@ namespace CanariaHotel
             };
         }
 
-                private Panel CreateRoomCard(string name, int hourlyPrice, int dailyPrice)
+        
+        private Panel CreateRoomCard(string name, int hourlyPrice, int dailyPrice)
         {
             var card = CreateSelectableCard(false);
             card.Name = "pnlThe_" + name.Replace(" ", "");
             card.Margin = new Padding(5, 3, 5, 3);
-            card.Padding = new Padding(8);
+            card.Padding = new Padding(6);
 
-            // Ảnh được đặt ngay trong thẻ, phía trên tên và giá phòng.
-            // Tỷ lệ ảnh rộng giúp 4 thẻ đồng nhất, ảnh được crop nhẹ thay vì méo.
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -870,81 +756,68 @@ namespace CanariaHotel
                 Padding = Padding.Empty,
                 Margin = Padding.Empty
             };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 31F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            // Dành thêm chiều cao cho giá hai dòng và ComboBox để không
+            // bị đè lên nhau ở DPI 125%/150%.
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 47F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 17F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 22F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
 
             RoomTypeSelection? selection = null;
             Image? roomImage = GetRoomTypeImage(name);
 
-            var imageHost = new Panel
+            var imageHost = new RoomImagePanel
             {
                 Name = "pnlAnh" + name.Replace(" ", ""),
+                SourceImage = roomImage,
+                PlaceholderText = "Chưa có ảnh phòng",
                 Dock = DockStyle.Fill,
                 BackColor = _paleBlue,
                 Margin = new Padding(0, 0, 0, 4)
             };
-            imageHost.SizeChanged += (_, _) =>
-            {
-                ApplyRoundedRegion(imageHost, 8);
-                imageHost.Invalidate();
-            };
-            imageHost.Paint += (_, e) =>
-            {
-                var g = e.Graphics;
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
-                if (roomImage != null)
-                {
-                    DrawImageCover(g, roomImage, imageHost.ClientRectangle, 1F);
-                }
-                else
-                {
-                    g.Clear(_paleBlue);
-                    using var fallbackFont = new Font(FontName, 8.5F);
-                    TextRenderer.DrawText(
-                        g,
-                        "Chưa có hình ảnh",
-                        fallbackFont,
-                        imageHost.ClientRectangle,
-                        _navyMuted,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                }
+            imageHost.SizeChanged += (_, _) => ApplyRoundedRegion(imageHost, 8);
+            imageHost.OverlayPainter = g =>
+            {
+                if (selection?.IsSelected != true)
+                    return;
 
-                // Dấu chọn nhỏ nằm đè lên ảnh, tránh chiếm diện tích nội dung.
-                if (selection?.IsSelected == true)
+                var badge = new Rectangle(imageHost.Width - 34, 7, 25, 25);
+                using var badgeBrush = new SolidBrush(_navy);
+                using var badgePen = new Pen(Color.White, 1.5F);
+
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillEllipse(badgeBrush, badge);
+                g.DrawEllipse(badgePen, badge);
+
+                using var checkPen = new Pen(Color.White, 2F)
                 {
-                    var badge = new Rectangle(imageHost.Width - 31, 7, 23, 23);
-                    using var badgeBrush = new SolidBrush(_navy);
-                    using var badgePen = new Pen(Color.White, 1.5F);
-                    g.FillEllipse(badgeBrush, badge);
-                    g.DrawEllipse(badgePen, badge);
-                    using var checkPen = new Pen(Color.White, 2F)
-                    {
-                        StartCap = LineCap.Round,
-                        EndCap = LineCap.Round
-                    };
-                    g.DrawLines(checkPen, new[]
-                    {
-                        new Point(badge.X + 6, badge.Y + 12),
-                        new Point(badge.X + 10, badge.Y + 16),
-                        new Point(badge.X + 17, badge.Y + 8)
-                    });
-                }
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round
+                };
+                g.DrawLines(checkPen, new[]
+                {
+                    new Point(badge.X + 6, badge.Y + 13),
+                    new Point(badge.X + 10, badge.Y + 17),
+                    new Point(badge.X + 18, badge.Y + 8)
+                });
             };
 
-            var title = MakeLabel(name, 13.7F, _navy, true);
-            title.Font = new Font("Palatino Linotype", 13.7F, FontStyle.Bold);
+            var title = MakeLabel(name, 12.5F, _navy, true);
+            title.Font = new Font("Palatino Linotype", 12.5F, FontStyle.Bold);
             title.Dock = DockStyle.Fill;
             title.TextAlign = ContentAlignment.MiddleCenter;
             title.AutoEllipsis = true;
 
             string hourlyText = hourlyPrice.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) + "đ/giờ";
             string dailyText = dailyPrice.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) + "đ/ngày";
-            var price = MakeLabel(hourlyText + Environment.NewLine + dailyText,
-                10.5F, _navyMuted, false);
+
+            var price = MakeLabel(
+                hourlyText + Environment.NewLine + dailyText,
+                9.8F,
+                _navyMuted,
+                false);
             price.Dock = DockStyle.Fill;
             price.TextAlign = ContentAlignment.MiddleCenter;
 
@@ -958,16 +831,17 @@ namespace CanariaHotel
             {
                 Name = "cboSoLuong" + name.Replace(" ", ""),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
-                Width = 126,
-                Height = 30,
-                Enabled = true,
-                Font = new Font(FontName, 9.8F),
+                FlatStyle = FlatStyle.Standard,
+                Width = 138,
+                Height = 28,
+                Enabled = false,
+                Font = new Font(FontName, 9.1F),
                 BackColor = Color.White,
                 IntegralHeight = false,
                 DropDownHeight = 180,
                 Margin = Padding.Empty
             };
+
             quantity.Items.Add("Chọn số lượng");
             for (int count = 1; count <= 5; count++)
                 quantity.Items.Add(count.ToString());
@@ -996,6 +870,7 @@ namespace CanariaHotel
             {
                 int count = Math.Max(0, quantity.SelectedIndex);
                 selection.IsSelected = count > 0;
+                quantity.Enabled = selection.IsSelected;
                 UpdateRoomCardAppearance(selection);
                 UpdateSummary();
             };
@@ -1011,21 +886,25 @@ namespace CanariaHotel
             return card;
         }
 
+        
         private void ToggleRoomType(RoomTypeSelection selection)
         {
-            selection.IsSelected = !selection.IsSelected;
+            bool select = !selection.IsSelected;
 
-            if (selection.IsSelected)
+            if (select)
             {
+                selection.IsSelected = true;
+                selection.Quantity.Enabled = true;
                 if (selection.Quantity.SelectedIndex <= 0)
                     selection.Quantity.SelectedIndex = 1;
             }
             else
             {
+                selection.IsSelected = false;
                 selection.Quantity.SelectedIndex = 0;
+                selection.Quantity.Enabled = false;
             }
 
-            selection.Quantity.Enabled = selection.IsSelected;
             UpdateRoomCardAppearance(selection);
             UpdateSummary();
         }
@@ -1041,16 +920,18 @@ namespace CanariaHotel
         // -----------------------------------------------------------------
         // RIGHT SUMMARY PANEL
         // -----------------------------------------------------------------
-                private Control BuildSummary()
+        
+        private Control BuildSummary()
         {
             var summary = new Panel
             {
                 Name = "pnlThongTinThuePhong",
                 Dock = DockStyle.Fill,
                 BackColor = Color.White,
-                Padding = new Padding(12),
-                Margin = new Padding(0, 0, 0, 0)
+                Padding = new Padding(10),
+                Margin = Padding.Empty
             };
+
             summary.SizeChanged += (_, _) => ApplyRoundedRegion(summary, 16);
             summary.Paint += (_, e) =>
             {
@@ -1070,10 +951,11 @@ namespace CanariaHotel
                 Margin = Padding.Empty,
                 Padding = Padding.Empty
             };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 198F));
+
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 204F));
             for (int i = 0; i < 5; i++)
-                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 112F));
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             _roomPreview = BuildRoomPreview();
             layout.Controls.Add(_roomPreview, 0, 0);
@@ -1083,70 +965,67 @@ namespace CanariaHotel
             layout.Controls.Add(
                 CreateSummaryRow(IconKind.Bed, "Loại phòng", "Chưa chọn", out _summaryRoomType), 0, 2);
             layout.Controls.Add(
-                CreateSummaryRow(IconKind.Hourglass, "Thời gian nhận phòng", "", out _summaryCheckIn), 0, 3);
+                CreateSummaryRow(IconKind.Hourglass, "Nhận phòng", "", out _summaryCheckIn), 0, 3);
             layout.Controls.Add(
-                CreateSummaryRow(IconKind.Clock, "Thời gian dự kiến trả", "Chưa xác định", out _summaryCheckOut), 0, 4);
+                CreateSummaryRow(IconKind.Clock, "Dự kiến trả", "Chưa xác định", out _summaryCheckOut), 0, 4);
             layout.Controls.Add(
                 CreateSummaryRow(IconKind.Room, "Số lượng phòng", "0 phòng", out _summaryQuantity), 0, 5);
 
-            var policyPanel = new Panel
+            var guidancePanel = new Panel
             {
-                Name = "pnlLuuYDatCoc",
+                Name = "pnlGoiYChonPhong",
                 Dock = DockStyle.Fill,
                 BackColor = _paleBlue,
-                Padding = new Padding(14, 10, 13, 9),
-                Margin = new Padding(0, 7, 0, 0)
+                Padding = new Padding(14, 12, 14, 10),
+                Margin = new Padding(0, 8, 0, 0)
             };
-            policyPanel.SizeChanged += (_, _) => ApplyRoundedRegion(policyPanel, 12);
+            guidancePanel.SizeChanged += (_, _) => ApplyRoundedRegion(guidancePanel, 12);
 
             var infoBadge = new Panel
             {
-                Size = new Size(30, 30),
-                Location = new Point(8, 12),
+                Size = new Size(28, 28),
+                Location = new Point(12, 12),
                 BackColor = _navy
             };
             infoBadge.Paint += (_, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 using var brush = new SolidBrush(_navy);
-                e.Graphics.FillEllipse(brush, 1, 1, 28, 28);
-                using var font = new Font("Georgia", 15F, FontStyle.Bold);
-                TextRenderer.DrawText(e.Graphics, "i", font,
-                    new Rectangle(1, 0, 28, 29), Color.White,
+                e.Graphics.FillEllipse(brush, 1, 1, 26, 26);
+                using var font = new Font("Georgia", 14F, FontStyle.Bold);
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    "i",
+                    font,
+                    new Rectangle(1, 0, 26, 27),
+                    Color.White,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             };
 
-            var policyTitle = MakeLabel("Không yêu cầu đặt cọc", 14.2F, _navy, true);
-            policyTitle.Font = new Font("Palatino Linotype", 14.2F, FontStyle.Bold);
-            policyTitle.Location = new Point(48, 8);
-            policyTitle.Size = new Size(330, 27);
-            policyTitle.TextAlign = ContentAlignment.MiddleLeft;
-            policyTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var guidanceText = MakeLabel(
+                "Chọn thẻ loại phòng để xem hình ảnh và cập nhật thông tin thuê.",
+                9.8F,
+                _navyMuted,
+                false);
+            guidanceText.Location = new Point(50, 8);
+            guidanceText.Size = new Size(300, 58);
+            guidanceText.TextAlign = ContentAlignment.MiddleLeft;
+            guidanceText.AutoEllipsis = true;
+            guidanceText.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            var policyText = MakeLabel(
-                "Tiền phòng sẽ được tính dựa trên thời gian lưu trú thực tế khi quý khách trả phòng.",
-                9.6F, _navyMuted, false);
-            policyText.Location = new Point(48, 38);
-            policyText.Size = new Size(330, 50);
-            policyText.TextAlign = ContentAlignment.TopLeft;
-            policyText.AutoEllipsis = true;
-            policyText.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            policyPanel.Resize += (_, _) =>
-            {
-                policyTitle.Width = Math.Max(160, policyPanel.ClientSize.Width - 60);
-                policyText.Width = Math.Max(160, policyPanel.ClientSize.Width - 60);
-            };
+            guidancePanel.Resize += (_, _) =>
+                guidanceText.Width = Math.Max(150, guidancePanel.ClientSize.Width - 62);
 
-            policyPanel.Controls.Add(infoBadge);
-            policyPanel.Controls.Add(policyTitle);
-            policyPanel.Controls.Add(policyText);
-            layout.Controls.Add(policyPanel, 0, 6);
+            guidancePanel.Controls.Add(infoBadge);
+            guidancePanel.Controls.Add(guidanceText);
+            layout.Controls.Add(guidancePanel, 0, 6);
 
             summary.Controls.Add(layout);
             return summary;
         }
 
-                private Panel BuildRoomPreview()
+        
+        private Panel BuildRoomPreview()
         {
             var preview = new Panel
             {
@@ -1167,45 +1046,16 @@ namespace CanariaHotel
                 Padding = Padding.Empty
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
 
-            var imageHost = new Panel
-            {
-                Name = "pnlVungAnhPhong",
-                Dock = DockStyle.Fill,
-                BackColor = ColorTranslator.FromHtml("#E8EEF5"),
-                Margin = Padding.Empty
-            };
-
-            _roomPreviewPicture = new PictureBox
+            _roomPreviewPicture = new RoomImagePanel
             {
                 Name = "picAnhPhongXemTruoc",
                 Dock = DockStyle.Fill,
-                SizeMode = PictureBoxSizeMode.Normal,
-                BackColor = ColorTranslator.FromHtml("#E8EEF5"),
-                Image = GetPreviewImage()
+                BackColor = _paleBlue,
+                SourceImage = GetPreviewImage(),
+                PlaceholderText = "Chọn loại phòng để xem hình ảnh"
             };
-            _roomPreviewPicture.Paint += (_, e) =>
-            {
-                if (_roomPreviewPicture.Image == null)
-                    return;
-
-                e.Graphics.SmoothingMode = SmoothingMode.HighQuality;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                DrawImageCover(e.Graphics, _roomPreviewPicture.Image,
-                    _roomPreviewPicture.ClientRectangle, 1F);
-            };
-
-            _roomPreviewPlaceholder = MakeLabel(
-                "Hình ảnh phòng sẽ hiển thị tại đây",
-                9.8F, _navyMuted, false);
-            _roomPreviewPlaceholder.Dock = DockStyle.Fill;
-            _roomPreviewPlaceholder.TextAlign = ContentAlignment.MiddleCenter;
-            _roomPreviewPlaceholder.Visible = _roomPreviewPicture.Image == null;
-
-            imageHost.Controls.Add(_roomPreviewPicture);
-            imageHost.Controls.Add(_roomPreviewPlaceholder);
-            _roomPreviewPlaceholder.BringToFront();
 
             var caption = new Panel
             {
@@ -1213,32 +1063,34 @@ namespace CanariaHotel
                 BackColor = _navy,
                 Margin = Padding.Empty
             };
-            var captionLabel = MakeLabel("Thông tin thuê phòng", 14.5F, Color.White, true);
-            captionLabel.Font = new Font("Palatino Linotype", 14.5F, FontStyle.Bold);
+
+            var captionLabel = MakeLabel("Thông tin thuê phòng", 14.2F, Color.White, true);
+            captionLabel.Font = new Font("Palatino Linotype", 14.2F, FontStyle.Bold);
             captionLabel.Dock = DockStyle.Fill;
             captionLabel.Padding = new Padding(12, 0, 0, 0);
             captionLabel.TextAlign = ContentAlignment.MiddleLeft;
             caption.Controls.Add(captionLabel);
 
-            layout.Controls.Add(imageHost, 0, 0);
+            layout.Controls.Add(_roomPreviewPicture, 0, 0);
             layout.Controls.Add(caption, 0, 1);
             preview.Controls.Add(layout);
+
             return preview;
         }
 
-                private Image? GetPreviewImage()
+        
+        private Image? GetPreviewImage()
         {
-            // Hiển thị ảnh của loại phòng được chọn đầu tiên.
             var selected = _roomSelections.FirstOrDefault(x => x.IsSelected);
             if (selected != null)
-                return GetRoomTypeImage(selected.Name) ??
-                       _standardRoomImage ?? _doubleRoomImage ?? _vipRoomImage;
+                return GetRoomTypeImage(selected.Name);
 
-            // Mặc định dùng ảnh phòng thường giống mẫu tham chiếu.
-            return _standardRoomImage ?? _doubleRoomImage ?? _vipRoomImage;
+            // Chưa chọn loại phòng thì để trống, tránh nhầm ảnh của loại mặc định.
+            return null;
         }
 
-                private Panel CreateSummaryRow(
+        
+        private Panel CreateSummaryRow(
             IconKind kind,
             string name,
             string initialValue,
@@ -1259,11 +1111,12 @@ namespace CanariaHotel
                 Margin = Padding.Empty,
                 Padding = Padding.Empty
             };
-            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34F));
-            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
-            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
 
-            var icon = CreateIcon(kind, 27);
+            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34F));
+            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+            cells.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
+
+            var icon = CreateIcon(kind, 26);
             icon.Dock = DockStyle.Fill;
 
             var nameLabel = MakeLabel(name, 9.4F, _navyMuted, false);
@@ -1271,7 +1124,7 @@ namespace CanariaHotel
             nameLabel.TextAlign = ContentAlignment.MiddleLeft;
             nameLabel.AutoEllipsis = true;
 
-            valueLabel = MakeLabel(initialValue, 9.35F, _navy, true);
+            valueLabel = MakeLabel(initialValue, 9.4F, _navy, true);
             valueLabel.Dock = DockStyle.Fill;
             valueLabel.TextAlign = ContentAlignment.MiddleRight;
             valueLabel.AutoEllipsis = true;
@@ -1290,31 +1143,35 @@ namespace CanariaHotel
             };
             row.Controls.Add(divider);
             divider.BringToFront();
+
             return row;
         }
 
-        // -----------------------------------------------------------------
-        // SUMMARY UPDATES
-        // -----------------------------------------------------------------
+        
         private void UpdateSummary()
         {
             if (_summaryMode == null)
                 return;
 
             _summaryMode.Text = _hourlySelected ? "Theo giờ" : "Theo ngày";
-            _summaryCheckIn.Text = _checkInTime.ToString("HH:mm 'ngày' dd/MM/yyyy");
+            _summaryCheckIn.Text = _checkInTime.ToString("HH:mm dd/MM/yyyy");
 
             if (_hourlySelected)
             {
-                _summaryCheckOut.Text = _checkInTime.AddHours(_hours).ToString("HH:mm 'ngày' dd/MM/yyyy");
+                _summaryCheckOut.Text =
+                    _checkInTime.AddHours(_hours).ToString("HH:mm dd/MM/yyyy");
             }
             else
             {
                 string returnTime = _returnTimeInput?.SelectedItem?.ToString() ?? "12:00";
-                _summaryCheckOut.Text = _returnDateInput.Value.ToString("dd/MM/yyyy") + " · " + returnTime;
+                _summaryCheckOut.Text =
+                    _returnDateInput.Value.ToString("dd/MM/yyyy") + " · " + returnTime;
             }
 
-            var selected = _roomSelections.Where(x => x.IsSelected && x.Quantity.SelectedIndex > 0).ToList();
+            var selected = _roomSelections
+                .Where(x => x.IsSelected && x.Quantity.SelectedIndex > 0)
+                .ToList();
+
             int total = selected.Sum(x => x.Quantity.SelectedIndex);
 
             if (selected.Count == 0)
@@ -1323,7 +1180,8 @@ namespace CanariaHotel
             }
             else if (selected.Count == 1)
             {
-                _summaryRoomType.Text = selected[0].Name + " × " + selected[0].Quantity.SelectedIndex;
+                _summaryRoomType.Text =
+                    selected[0].Name + " × " + selected[0].Quantity.SelectedIndex;
             }
             else
             {
@@ -1334,17 +1192,12 @@ namespace CanariaHotel
 
             if (_roomPreviewPicture != null)
             {
-                _roomPreviewPicture.Image = GetPreviewImage();
-                _roomPreviewPlaceholder.Visible = _roomPreviewPicture.Image == null;
+                _roomPreviewPicture.SourceImage = GetPreviewImage();
                 _roomPreviewPicture.Invalidate();
-                _roomPreviewPlaceholder.Invalidate();
             }
         }
 
-        // -----------------------------------------------------------------
-        // ACTIONS AND FOOTER
-        // -----------------------------------------------------------------
-                private Control BuildActions()
+        private Control BuildActions()
         {
             var grid = new TableLayoutPanel
             {
@@ -1367,7 +1220,7 @@ namespace CanariaHotel
 
             var backButton = MakeButton("‹   Quay lại", false);
             backButton.Name = "btnQuayLai";
-            backButton.Size = new Size(240, 58);
+            backButton.Size = new Size(230, 50);
             backButton.Location = new Point(0, 0);
             backButton.Anchor = AnchorStyles.Left | AnchorStyles.Top;
             backButton.Click += (_, _) => BackRequested?.Invoke(this, EventArgs.Empty);
@@ -1381,7 +1234,7 @@ namespace CanariaHotel
 
             var checkButton = MakeButton("⌕   Kiểm tra phòng phù hợp   →", true);
             checkButton.Name = "btnKiemTraPhongPhuHop";
-            checkButton.Size = new Size(560, 58);
+            checkButton.Size = new Size(560, 52);
             checkButton.Location = new Point(0, 0);
             checkButton.Anchor = AnchorStyles.Left | AnchorStyles.Top;
 
@@ -1437,96 +1290,263 @@ namespace CanariaHotel
                 return;
             }
 
-            MessageBox.Show(
-                "Đã ghi nhận hình thức thuê, loại phòng và số lượng phòng.\n\n" +
-                "Màn hình tiếp theo sẽ hiển thị các phòng còn trống theo lựa chọn này.",
-                "Thông tin lựa chọn",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            DateTime expectedDeparture;
+            if (_hourlySelected)
+            {
+                expectedDeparture = _checkInTime.AddHours(_hours);
+                if (expectedDeparture.Date != _checkInTime.Date)
+                {
+                    MessageBox.Show(
+                        "Thời gian thuê theo giờ phải kết thúc trong cùng ngày nhận phòng. Vui lòng điều chỉnh số giờ.",
+                        "Thời gian thuê không hợp lệ",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            else
+            {
+                string selectedTime = _returnTimeInput.SelectedItem?.ToString() ?? "12:00";
+                if (!TimeSpan.TryParse(selectedTime, out TimeSpan returnTime))
+                {
+                    MessageBox.Show(
+                        "Vui lòng chọn giờ trả phòng hợp lệ.",
+                        "Giờ trả phòng không hợp lệ",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
+
+                expectedDeparture = _returnDateInput.Value.Date.Add(returnTime);
+                if (expectedDeparture <= _checkInTime)
+                {
+                    MessageBox.Show(
+                        "Thời điểm trả phòng phải sau thời điểm nhận phòng.",
+                        "Thời gian trả phòng không hợp lệ",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            var requestedTypes = selected
+                .Select(x => new RequestedRoomType(
+                    x.Name,
+                    x.Quantity.SelectedIndex,
+                    x.HourlyPrice,
+                    x.DailyPrice))
+                .ToList();
+
+            var request = new RoomSearchRequest(
+                _hourlySelected,
+                _checkInTime,
+                expectedDeparture,
+                _hourlySelected ? _hours : 0,
+                requestedTypes);
+
+            ShowRoomSelection(request);
+            string? loiSucChua = KetNoi.KiemTraBuoc1(request);
+            if (loiSucChua != null)
+            {
+                MessageBox.Show(loiSucChua, "Không đủ phòng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
         }
 
-                private Control BuildFooter()
+        // Hiển thị màn hình chọn phòng trong cùng UserControl, không tạo Form mới.
+        private void ShowRoomSelection(RoomSearchRequest request)
         {
-            var footer = new Panel
+            if (_bookingRoot == null)
+                return;
+
+            if (_guestInformationView != null)
             {
-                Name = "pnlChanTrang",
-                Dock = DockStyle.Fill,
-                BackColor = _page,
-                Padding = new Padding(34, 0, 34, 0)
+                Controls.Remove(_guestInformationView);
+                _guestInformationView.Dispose();
+                _guestInformationView = null;
+            }
+
+            if (_roomSelectionView != null)
+            {
+                Controls.Remove(_roomSelectionView);
+                _roomSelectionView.Dispose();
+                _roomSelectionView = null;
+            }
+
+            _bookingRoot.Visible = false;
+
+            var roomSelection = new FormChonPhong(request, KetNoi.LayPhongTrong(request));
+
+            roomSelection.BackRequested += (_, _) => ReturnToBookingSelection();
+            roomSelection.RoomsConfirmed += (_, args) =>
+            {
+                RoomSelectionConfirmed?.Invoke(this, args);
+                ShowGuestInformation(request, args.SelectedRooms);
             };
 
-            var line = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 1,
-                BackColor = _border
-            };
-
-            var layout = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 3,
-                RowCount = 1,
-                BackColor = _page,
-                Margin = Padding.Empty,
-                Padding = Padding.Empty
-            };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
-
-            var leftLine = new Panel
-            {
-                Height = 1,
-                BackColor = ColorTranslator.FromHtml("#B8C6D7"),
-                Anchor = AnchorStyles.Left | AnchorStyles.Right
-            };
-            var rightLine = new Panel
-            {
-                Height = 1,
-                BackColor = ColorTranslator.FromHtml("#B8C6D7"),
-                Anchor = AnchorStyles.Left | AnchorStyles.Right
-            };
-
-            var note = MakeLabel(
-                "Khách vãng lai không cần đặt cọc  ·  Đặt phòng và check-in được thực hiện cùng lúc",
-                12.2F,
-                _navy,
-                false);
-            note.Font = new Font("Palatino Linotype", 12.2F, FontStyle.Italic);
-            note.Dock = DockStyle.Fill;
-            note.TextAlign = ContentAlignment.MiddleCenter;
-            note.AutoEllipsis = true;
-
-            var leftHost = new Panel { Dock = DockStyle.Fill, BackColor = _page };
-            var rightHost = new Panel { Dock = DockStyle.Fill, BackColor = _page };
-            leftHost.Controls.Add(leftLine);
-            rightHost.Controls.Add(rightLine);
-            leftHost.Resize += (_, _) =>
-            {
-                leftLine.Width = Math.Max(20, leftHost.ClientSize.Width - 16);
-                leftLine.Left = 0;
-                leftLine.Top = leftHost.ClientSize.Height / 2;
-            };
-            rightHost.Resize += (_, _) =>
-            {
-                rightLine.Width = Math.Max(20, rightHost.ClientSize.Width - 16);
-                rightLine.Left = 16;
-                rightLine.Top = rightHost.ClientSize.Height / 2;
-            };
-
-            layout.Controls.Add(leftHost, 0, 0);
-            layout.Controls.Add(note, 1, 0);
-            layout.Controls.Add(rightHost, 2, 0);
-
-            footer.Controls.Add(layout);
-            footer.Controls.Add(line);
-            return footer;
+            _roomSelectionView = roomSelection;
+            Controls.Add(roomSelection);
+            roomSelection.BringToFront();
         }
 
-        // -----------------------------------------------------------------
-        // CONTROL HELPERS
-        // -----------------------------------------------------------------
+        // Bước 03 được nạp vào cùng UserControl; màn hình chọn phòng vẫn được giữ
+        // phía sau để khách có thể quay lại mà không mất các phòng đã chọn.
+        private void ShowGuestInformation(
+            RoomSearchRequest request,
+            IReadOnlyList<AvailableRoomInfo> selectedRooms)
+        {
+            if (_roomSelectionView == null)
+                return;
+
+            if (_guestInformationView != null)
+            {
+                Controls.Remove(_guestInformationView);
+                _guestInformationView.Dispose();
+                _guestInformationView = null;
+            }
+
+            _roomSelectionView.Visible = false;
+
+            var guestInformation = new FormThongTinKhach(request, selectedRooms)
+            {
+                Dock = DockStyle.Fill,
+                Name = "ucThongTinKhachLuuTru"
+            };
+
+            guestInformation.BackRequested += (_, _) => ReturnToRoomSelection();
+            guestInformation.ContinueRequested += (_, args) =>
+            {
+                GuestInformationConfirmed?.Invoke(this, args);
+                ShowPaymentConfirmation(request, selectedRooms, args);
+            };
+
+            _guestInformationView = guestInformation;
+            Controls.Add(guestInformation);
+            guestInformation.BringToFront();
+        }
+
+
+        // Bước 04 – Xác nhận phương thức thanh toán và hoàn tất xác nhận đặt phòng/check-in.
+        // Màn hình 03 được giữ lại phía sau để thao tác Quay lại không làm mất dữ liệu đã nhập.
+        private void ShowPaymentConfirmation(
+            RoomSearchRequest request,
+            IReadOnlyList<AvailableRoomInfo> selectedRooms,
+            GuestInformationConfirmedEventArgs guestInformation)
+        {
+            if (_guestInformationView == null)
+                return;
+
+            if (_paymentConfirmationView != null)
+            {
+                Controls.Remove(_paymentConfirmationView);
+                _paymentConfirmationView.Dispose();
+                _paymentConfirmationView = null;
+            }
+
+            _guestInformationView.Visible = false;
+
+            var paymentScreen = new FormXacNhanThanhToan(request, selectedRooms, guestInformation)
+            {
+                Dock = DockStyle.Fill,
+                Name = "ucXacNhanThanhToan"
+            };
+
+            paymentScreen.BackRequested += (_, _) => ReturnToGuestInformation();
+            paymentScreen.ConfirmRequested += (_, args) =>
+            {
+                var kq = KetNoi.TaoDatTrucTiep(args);
+                if (!kq.ThanhCong)
+                {
+                    MessageBox.Show(kq.ThongBao, "Chưa thể nhận phòng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                MessageBox.Show(
+                    $"Nhận phòng thành công!\nMã đặt phòng: {kq.MaDatPhong}\nVui lòng gặp nhân viên để nhận chìa khóa.",
+                    "Canaria Hotel", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                BackRequested?.Invoke(this, EventArgs.Empty);   // về màn hình chính
+            };
+
+            _paymentConfirmationView = paymentScreen;
+            Controls.Add(paymentScreen);
+            paymentScreen.BringToFront();
+        }
+
+        private void ReturnToGuestInformation()
+        {
+            if (_paymentConfirmationView != null)
+            {
+                FormXacNhanThanhToan oldScreen = _paymentConfirmationView;
+                _paymentConfirmationView = null;
+                Controls.Remove(oldScreen);
+                oldScreen.Dispose();
+            }
+
+            if (_guestInformationView != null)
+            {
+                _guestInformationView.Visible = true;
+                _guestInformationView.BringToFront();
+            }
+        }
+
+        private void ReturnToRoomSelection()
+        {
+            if (_paymentConfirmationView != null)
+            {
+                FormXacNhanThanhToan paymentScreen = _paymentConfirmationView;
+                _paymentConfirmationView = null;
+                Controls.Remove(paymentScreen);
+                paymentScreen.Dispose();
+            }
+
+            if (_guestInformationView != null)
+            {
+                FormThongTinKhach oldScreen = _guestInformationView;
+                _guestInformationView = null;
+                Controls.Remove(oldScreen);
+                oldScreen.Dispose();
+            }
+
+            if (_roomSelectionView != null)
+            {
+                _roomSelectionView.Visible = true;
+                _roomSelectionView.BringToFront();
+            }
+        }
+
+        private void ReturnToBookingSelection()
+        {
+            if (_paymentConfirmationView != null)
+            {
+                FormXacNhanThanhToan paymentScreen = _paymentConfirmationView;
+                _paymentConfirmationView = null;
+                Controls.Remove(paymentScreen);
+                paymentScreen.Dispose();
+            }
+
+            if (_guestInformationView != null)
+            {
+                FormThongTinKhach guestScreen = _guestInformationView;
+                _guestInformationView = null;
+                Controls.Remove(guestScreen);
+                guestScreen.Dispose();
+            }
+
+            if (_roomSelectionView != null)
+            {
+                FormChonPhong oldScreen = _roomSelectionView;
+                _roomSelectionView = null;
+                Controls.Remove(oldScreen);
+                oldScreen.Dispose();
+            }
+
+            if (_bookingRoot != null)
+            {
+                _bookingRoot.Visible = true;
+                _bookingRoot.BringToFront();
+            }
+        }
+
+        
         private Panel CreateSelectableCard(bool selected)
         {
             var card = new Panel
@@ -1706,7 +1726,9 @@ namespace CanariaHotel
                 ForeColor = color,
                 BackColor = Color.Transparent,
                 AutoSize = false,
-                UseCompatibleTextRendering = false
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
+                AutoEllipsis = true
             };
         }
 
@@ -1758,35 +1780,51 @@ namespace CanariaHotel
             if (destination.Width <= 0 || destination.Height <= 0)
                 return;
 
-            float targetAspect = destination.Width / (float)destination.Height;
-            float imageAspect = image.Width / (float)image.Height;
-            Rectangle source;
+            float scale = Math.Max(
+                destination.Width / (float)image.Width,
+                destination.Height / (float)image.Height);
 
-            if (imageAspect > targetAspect)
-            {
-                int cropWidth = (int)(image.Height * targetAspect);
-                source = new Rectangle((image.Width - cropWidth) / 2, 0, cropWidth, image.Height);
-            }
-            else
-            {
-                int cropHeight = (int)(image.Width / targetAspect);
-                source = new Rectangle(0, (image.Height - cropHeight) / 2, image.Width, cropHeight);
-            }
+            float drawWidth = image.Width * scale;
+            float drawHeight = image.Height * scale;
+
+            float x = destination.X + (destination.Width - drawWidth) / 2F;
+            float y = destination.Y + (destination.Height - drawHeight) / 2F;
+
+            GraphicsState state = graphics.Save();
+            graphics.SetClip(destination);
 
             using var attributes = new ImageAttributes();
-            var matrix = new ColorMatrix { Matrix33 = Math.Max(0F, Math.Min(1F, opacity)) };
+            var matrix = new ColorMatrix
+            {
+                Matrix33 = Math.Max(0F, Math.Min(1F, opacity))
+            };
             attributes.SetColorMatrix(matrix, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            graphics.DrawImage(image, destination,
-                source.X, source.Y, source.Width, source.Height,
-                GraphicsUnit.Pixel, attributes);
+
+            Rectangle destinationRect = Rectangle.Round(
+                new RectangleF(x, y, drawWidth, drawHeight));
+
+            graphics.DrawImage(
+                image,
+                destinationRect,
+                0,
+                0,
+                image.Width,
+                image.Height,
+                GraphicsUnit.Pixel,
+                attributes);
+
+            graphics.Restore(state);
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                if (_roomPreviewPicture != null)
-                    _roomPreviewPicture.Image = null;
+                if (_roomSelectionView != null)
+                {
+                    _roomSelectionView.Dispose();
+                    _roomSelectionView = null;
+                }
 
                 _logoImage?.Dispose();
                 _bannerImage?.Dispose();

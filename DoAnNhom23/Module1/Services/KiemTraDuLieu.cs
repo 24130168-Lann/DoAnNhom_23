@@ -1,3 +1,5 @@
+using DoAnNhom23.Module1.Enums;
+
 namespace DoAnNhom23.Module1.Services;
 
 public class KiemTraDuLieu

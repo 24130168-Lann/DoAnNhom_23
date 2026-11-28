@@ -1,3 +1,4 @@
+using DoAnNhom23.Module1.Enums;
 using Microsoft.Data.Sqlite;
 using DoAnNhom23.Module1.Models;
 using DoAnNhom23.Module1.Repositories;
@@ -139,7 +140,7 @@ public static class KhachVangLaiService
     }
 
     // Khách có giấy tờ thì dùng lại khách cũ nếu đã có; không thì tạo mới
-    private static long TimHoacTaoKhach(SqliteConnection conn, KhachNhap k)
+    internal static long TimHoacTaoKhach(SqliteConnection conn, KhachNhap k)
     {
         if (k.LoaiGiayTo != null && !string.IsNullOrWhiteSpace(k.SoGiayTo))
         {

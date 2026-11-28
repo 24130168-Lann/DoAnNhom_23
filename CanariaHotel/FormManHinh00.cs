@@ -5,6 +5,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using DoAnNhom23.Data;
+using DoAnNhom23.Module1.Services;
 
 namespace CanariaHotel
 {
@@ -24,6 +26,8 @@ namespace CanariaHotel
         private Label? _lblFooterNote;
         private LinkLabel? _lnkStaffLogin;
         private FormDatPhongTrucTiep? _walkInScreen;
+        private FormCheckInDatTruoc? _prebookedCheckInScreen;
+        private FormDangNhap? _staffLoginScreen;
 
         private readonly Color _navyDark =
             ColorTranslator.FromHtml("#16283C");
@@ -42,15 +46,17 @@ namespace CanariaHotel
         public FormManHinh00()
         {
             InitializeComponent();
+            AutoScaleMode = AutoScaleMode.Dpi;
+            UseWaitCursor = false;
             BuildCanariaWelcomeScreen();
         }
 
         private void BuildCanariaWelcomeScreen()
         {
             // 1. CẤU HÌNH FORM
-            this.Text = "Canaria";
-            this.Size = new Size(1280, 740);
-            this.MinimumSize = new Size(1060, 700);
+            this.Text = "Canaria Hotel";
+            this.Size = new Size(1440, 900);
+            this.MinimumSize = new Size(1180, 820);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Color.White;
             this.DoubleBuffered = true;
@@ -64,11 +70,9 @@ namespace CanariaHotel
                 "sanhkhachsan.jpg"
             );
 
-            string logoPath = Path.Combine(
-                baseDir,
-                "Assets",
-                "logoca.jpg"
-            );
+            string croppedLogoPath = Path.Combine(baseDir, "Assets", "logoca-crop.png");
+            string originalLogoPath = Path.Combine(baseDir, "Assets", "logoca.jpg");
+            string logoPath = File.Exists(croppedLogoPath) ? croppedLogoPath : originalLogoPath;
 
             // 2. TÁCH NỀN TRẮNG LOGO CÁ VOI
             if (File.Exists(logoPath))
@@ -99,13 +103,15 @@ namespace CanariaHotel
                 ForeColor = _navyDark,
                 BackColor = Color.Transparent,
                 AutoSize = false,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
                 Size = new Size(heroW, 38),
                 Location = new Point(0, 4),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
             // Logo cá voi
-            int logoSize = 144;
+            int logoSize = 88;
 
             _picWhale = new PictureBox
             {
@@ -115,7 +121,7 @@ namespace CanariaHotel
                 Size = new Size(logoSize, logoSize),
                 Location = new Point(
                     (heroW - logoSize) / 2,
-                    48
+                    54
                 )
             };
 
@@ -131,8 +137,10 @@ namespace CanariaHotel
                 ForeColor = _navyDark,
                 BackColor = Color.Transparent,
                 AutoSize = false,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
                 Size = new Size(heroW, 48),
-                Location = new Point(0, 200),
+                Location = new Point(0, 190),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
@@ -148,8 +156,10 @@ namespace CanariaHotel
                 ForeColor = _textMuted,
                 BackColor = Color.Transparent,
                 AutoSize = false,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
                 Size = new Size(heroW, 28),
-                Location = new Point(0, 246),
+                Location = new Point(0, 236),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
@@ -200,10 +210,19 @@ namespace CanariaHotel
                 );
             }
 
+            // Thẻ "Tôi đã đặt phòng" mở luồng tra cứu và check-in 3 bước.
+            if (_cardBooked != null)
+            {
+                AttachClickToAllControls(
+                    _cardBooked,
+                    OpenPrebookedCheckInScreen
+                );
+            }
+
             // 5. CHÂN TRANG
             _lblFooterNote = new Label
             {
-                Text = "Bạn cần hỗ trợ? Vui lòng liên hệ quầy lễ tân.",
+                Text = "Bạn cần giúp đỡ? Vui lòng liên hệ quầy lễ tân nhé.",
                 Font = new Font(
                     FontFamilyName,
                     11.5f,
@@ -211,7 +230,9 @@ namespace CanariaHotel
                 ),
                 ForeColor = ColorTranslator.FromHtml("#293B50"),
                 BackColor = Color.Transparent,
-                AutoSize = true
+                AutoSize = true,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false
             };
 
             _lnkStaffLogin = new LinkLabel
@@ -227,8 +248,13 @@ namespace CanariaHotel
                 VisitedLinkColor = ColorTranslator.FromHtml("#243B53"),
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 BackColor = Color.Transparent,
-                AutoSize = true
+                AutoSize = true,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false
             };
+            _lnkStaffLogin.LinkArea = new LinkArea(0, _lnkStaffLogin.Text.Length);
+            _lnkStaffLogin.LinkClicked += (_, _) => OpenStaffLoginScreen();
+            _lnkStaffLogin.Cursor = Cursors.Hand;
 
             // 6. ĐƯA CÁC THÀNH PHẦN LÊN FORM
             this.Controls.AddRange(
@@ -349,6 +375,10 @@ namespace CanariaHotel
             {
                 _renderedBackground?.Dispose();
                 _transparentWhaleLogo?.Dispose();
+                _staffLoginScreen?.Dispose();
+                _staffLoginScreen = null;
+                _prebookedCheckInScreen?.Dispose();
+                _prebookedCheckInScreen = null;
             };
 
             RebuildLayout();
@@ -378,6 +408,10 @@ namespace CanariaHotel
                 _walkInScreen.BringToFront();
                 return;
             }
+            if (_prebookedCheckInScreen != null)
+                ClosePrebookedCheckInScreen();
+            if (_staffLoginScreen != null)
+                CloseStaffLoginScreen();
 
             _walkInScreen = new FormDatPhongTrucTiep
             {
@@ -404,8 +438,111 @@ namespace CanariaHotel
             this.Controls.Remove(screen);
             screen.Dispose();
 
-            this.Text = "Canaria";
+            this.Text = "Canaria Hotel";
             this.Invalidate();
+        }
+
+        // 11. MỞ LUỒNG CHECK-IN CHO KHÁCH ĐÃ ĐẶT TRƯỚC
+        private void OpenPrebookedCheckInScreen(object? sender, EventArgs e)
+        {
+            if (_prebookedCheckInScreen != null)
+            {
+                _prebookedCheckInScreen.BringToFront();
+                return;
+            }
+
+            if (_walkInScreen != null)
+                CloseWalkInScreen();
+            if (_staffLoginScreen != null)
+                CloseStaffLoginScreen();
+
+            var screen = new FormCheckInDatTruoc
+            {
+                Dock = DockStyle.Fill,
+                Name = "ucCheckInDatTruoc"
+            };
+            screen.BackRequested += (_, _) => ClosePrebookedCheckInScreen();
+            screen.ReturnHomeRequested += (_, _) => ClosePrebookedCheckInScreen();
+            screen.LookupRequested += (_, a) => KetNoi.TraCuuCheckIn(screen, a);
+            screen.CheckInRequested += (_, a) => KetNoi.ThucHienCheckIn(screen, a);
+            _prebookedCheckInScreen = screen;
+            Controls.Add(screen);
+            screen.BringToFront();
+            Text = "Canaria Hotel - Tra cứu đặt phòng";
+        }
+
+        private void ClosePrebookedCheckInScreen()
+        {
+            if (_prebookedCheckInScreen == null)
+                return;
+
+            FormCheckInDatTruoc screen = _prebookedCheckInScreen;
+            _prebookedCheckInScreen = null;
+            Controls.Remove(screen);
+            screen.Dispose();
+
+            Text = "Canaria Hotel";
+            Invalidate();
+        }
+
+        // 12. MỞ MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ ĐỘI NGŨ CANARIA
+        private void OpenStaffLoginScreen()
+        {
+            if (_staffLoginScreen != null)
+            {
+                _staffLoginScreen.BringToFront();
+                return;
+            }
+
+            if (_walkInScreen != null)
+                CloseWalkInScreen();
+            if (_prebookedCheckInScreen != null)
+                ClosePrebookedCheckInScreen();
+
+            var loginScreen = new FormDangNhap
+            {
+                Dock = DockStyle.Fill,
+                Name = "ucDangNhapDoiNguCanaria"
+            };
+
+            loginScreen.BackRequested += (_, _) => CloseStaffLoginScreen();
+            loginScreen.LoginRequested += (_, args) =>
+            {
+                using var conn = Db.MoKetNoi();
+                var tk = TaiKhoanService.DangNhap(conn, args.Username, args.Password, out var loi);
+                if (tk == null) { loginScreen.ShowLoginError(loi); return; }
+                PhienLamViec.TaiKhoan = tk;
+                MessageBox.Show($"Đăng nhập thành công: {tk.TenDangNhap} ({tk.VaiTro}).",
+                    "Canaria Hotel", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // sau này: mở màn hình nhân viên tại đây......sắp hết hiểu đc r 
+            };
+            loginScreen.RegistrationRequested += (_, _) =>
+            {
+                MessageBox.Show(
+                    "Thông tin đăng ký đã được kiểm tra ở giao diện. Chức năng lưu tài khoản và cấp quyền chưa được kết nối với cơ sở dữ liệu.",
+                    "Canaria Hotel",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            };
+
+            _staffLoginScreen = loginScreen;
+            Controls.Add(loginScreen);
+            loginScreen.BringToFront();
+            Text = "Canaria Hotel - Đội ngũ Canaria";
+        }
+
+        private void CloseStaffLoginScreen()
+        {
+            if (_staffLoginScreen == null)
+                return;
+
+            FormDangNhap screen = _staffLoginScreen;
+            _staffLoginScreen = null;
+            Controls.Remove(screen);
+            screen.Dispose();
+
+            Text = "Canaria Hotel";
+            Invalidate();
         }
 
         // 10. TẠO ẢNH NỀN VỚI HIỆU ỨNG HÒA TRỘN
@@ -809,6 +946,8 @@ namespace CanariaHotel
                 ForeColor = titleColor,
                 BackColor = Color.Transparent,
                 AutoSize = false,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
                 Size = new Size(340, 32),
                 Location = new Point(20, 92),
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -827,6 +966,8 @@ namespace CanariaHotel
                 ForeColor = subColor,
                 BackColor = Color.Transparent,
                 AutoSize = false,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = false,
                 Size = new Size(340, 26),
                 Location = new Point(20, 128),
                 TextAlign = ContentAlignment.MiddleCenter,

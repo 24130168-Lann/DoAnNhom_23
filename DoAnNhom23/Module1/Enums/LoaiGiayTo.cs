@@ -1,4 +1,4 @@
-﻿namespace DoAnNhom23;
+﻿namespace DoAnNhom23.Module1.Enums;
 //Loại giấy tờ tùy thân của khách (DP-04, DP-06)
 public enum LoaiGiayTo
 {
