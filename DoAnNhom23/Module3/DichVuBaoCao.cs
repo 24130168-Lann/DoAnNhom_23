@@ -1,4 +1,6 @@
-﻿namespace khachSan;
+﻿using DoAnNhom23.Module1.Enums;
+
+namespace DoAnNhom23.Module3;
 /// <summary>
 /// Điểm vào của module: kiểm tra quyền, kiểm tra năm, lấy một thời điểm chốt,
 /// tải dữ liệu nguồn một ần ồi giao choa TinhCongSyat / TinhDoanhThu.
@@ -30,7 +32,7 @@ public sealed class DichVuBaoCao
     }
     private DateTime ChuanBi(VaiTro vaiTro, int nam)
     {
-        if (vaiTro != VaiTro.Chu)
+        if (vaiTro != VaiTro.CHU)
         {
             throw new UnauthorizedAccessException("Chi tai khoan chu moiws duoc xem bao cao");
         }

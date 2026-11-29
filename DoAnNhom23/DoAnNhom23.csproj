@@ -21,10 +21,7 @@
         </None>
     </ItemGroup>
    
-    <ItemGroup>
-        <Compile Remove="Module2\**" />
-        <Compile Remove="Module3\**" />
-    </ItemGroup>
+   
 
     <ItemGroup>
       <Folder Include="Module2\Repositories\" />

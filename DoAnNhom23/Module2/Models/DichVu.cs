@@ -1,6 +1,5 @@
 ﻿namespace DoAnNhom23.Module2.Models;
 
-// Bảng DICH_VU (schema.sql). Danh mục do Chủ quản lý; DangBan=false chỉ ẩn khỏi lần gọi mới.
 public class DichVu
 {
     public long Id { get; set; }

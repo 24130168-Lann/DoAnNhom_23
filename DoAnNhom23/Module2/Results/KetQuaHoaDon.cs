@@ -2,7 +2,7 @@
 
 namespace DoAnNhom23.Module2.Results;
 
-// HD-08: lập xong không sửa, không phụ thuộc giá hiện hành
+// lập xong không sửa, không phụ thuộc giá hiện hành
 public record KetQuaHoaDon(
     string MaHoaDon,
     string MaDatPhong,
@@ -19,9 +19,8 @@ public record KetQuaHoaDon(
     DateTime? ThoiDiemThanhToan,
     LenhHoanCoc? LenhHoan)
 {
-    // Khách còn phải trả bao nhiêu (0 nếu không còn nghĩa vụ)
+    // Khách còn phải trả bao nhiêu (0 => không còn nghĩa vụ)
     public long SoTienPhaiTra => Math.Max(0, SoTienConLai);
 
-    // Chỉ có nút thanh toán/QR khi CHO_THANH_TOAN và còn dương (CO-05)
     public bool CanThanhToan => TrangThai == TrangThaiHoaDon.CHO_THANH_TOAN && SoTienConLai > 0;
 }

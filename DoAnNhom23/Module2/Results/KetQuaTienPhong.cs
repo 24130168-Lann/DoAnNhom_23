@@ -2,7 +2,7 @@
 
 namespace DoAnNhom23.Module2.Results;
 
-// Kết quả tính tiền phòng (TP-01 đến TP-07)
+
 public record KetQuaTienPhong(
     long TienPhong,
     HinhThucThue Hinhthuc,

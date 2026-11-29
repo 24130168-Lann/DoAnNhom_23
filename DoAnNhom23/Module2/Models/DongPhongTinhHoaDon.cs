@@ -1,11 +1,12 @@
-﻿using DoAnNhom23.Module2.Exceptions;
+﻿using DoAnNhom23.Module1.Enums;
+using DoAnNhom23.Module2.Exceptions;
 
 namespace DoAnNhom23.Module2.Models;
 
 // chỉ đọc, dùng cho CO-04 (Module 2 không ghi huy_luc/coc_giu_lai)
 // TrangThaiDongPhong dùng chung enum của Module 1 (namespace DoAnNhom23)
 public record DongPhongTinhHoaDon(
-    int Id,
+    long Id,
     DateTime? CheckinThucTe,
     DateTime? CheckoutThucTe,
     DateTime? HuyLuc,

@@ -1,4 +1,5 @@
-﻿using DoAnNhom23.Module2.Enums;
+﻿using DoAnNhom23.Module1.Enums;
+using DoAnNhom23.Module2.Enums;
 using DoAnNhom23.Module2.Exceptions;
 using DoAnNhom23.Module2.Models;
 using DoAnNhom23.Module2.Results;
@@ -7,7 +8,7 @@ namespace DoAnNhom23.Module2.Services;
 
 public static class LapHoaDonService
 {
-    private static readonly IReadOnlyList<int> Rong = Array.Empty<int>();
+    private static readonly IReadOnlyList<long> Rong = Array.Empty<long>();
 
     public static DieuKienLapHoaDon KiemTraDieuKien(DatPhongTinhHoaDon dat)
     {
@@ -19,8 +20,8 @@ public static class LapHoaDonService
         if (dat.TrangThai != TrangThaiDatPhong.DANG_O)
             return new DieuKienLapHoaDon(false, LyDoChuaLapHoaDon.DatPhongKhongDangO, Rong, Rong);
 
-        var dangO = new List<int>();
-        var chuaNhan = new List<int>();
+        var dangO = new List<long>();
+        var chuaNhan = new List<long>();
         int soDaTra = 0;
         foreach (var dong in dat.CacDong)
         {
@@ -52,8 +53,7 @@ public static class LapHoaDonService
              $"{dk.DongChuaNhan.Count} phòng chưa check-in chưa được xác nhận no-show."
     };
 
-    // Lập hóa đơn. Ném InvalidOperationException nếu chưa đủ điều kiện,
-    // DuLieuKhongNhatQuanException nếu dữ liệu vi phạm bất biến (khi đó không tạo hóa đơn)
+    // Lập hóa đơn. Ném InvalidOperationException nếu chưa đủ điều kiện
     public static KetQuaHoaDon Lap(DatPhongTinhHoaDon dat, DateTime thoiDiemLap)
     {
         var dieuKien = KiemTraDieuKien(dat);
@@ -84,7 +84,7 @@ public static class LapHoaDonService
             }
         }
 
-        // cọc giữ vượt cọc ban đầu thì dữ liệu không nhất quán, dừng
+        // cọc giữ vượt cọc ban đầu thì dữ liệu không nhất quán => dừng
         if (cocGiu > dat.TienCoc)
             throw new DuLieuKhongNhatQuanException(
                 $"Tổng coc_giu_lai ({DinhDang.Tien(cocGiu)}) vượt tiền cọc ban đầu ({DinhDang.Tien(dat.TienCoc)}).");
@@ -95,7 +95,7 @@ public static class LapHoaDonService
         long tienCocCanTru = Math.Min(tongCong, tienCocConLai);
         long soTienHoan = Math.Max(0, -soTienConLai);
 
-        // HD-04: >0 chờ thanh toán; <=0 đã tất toán ngay khi lập 
+        // số tiền còn lại >0 chờ thanh toán; <=0 đã tất toán ngay khi lập 
         var trangThai = soTienConLai > 0 ? TrangThaiHoaDon.CHO_THANH_TOAN : TrangThaiHoaDon.DA_THANH_TOAN;
         var lenhHoan = soTienHoan > 0 ? TaoLenhHoan(dat, soTienHoan, thoiDiemLap) : null;
 
@@ -116,7 +116,7 @@ public static class LapHoaDonService
             LenhHoan: lenhHoan);
     }
 
-    // HD-07: đúng một lệnh hoàn cho mỗi đặt phòng; mã xác định theo mã đặt phòng nên retry không sinh mã mới
+    // chỉ có một lệnh hoàn cho mỗi đặt phòng; mã xác định theo mã đặt phòng 
     private static LenhHoanCoc TaoLenhHoan(DatPhongTinhHoaDon dat, long soTienHoan, DateTime thoiDiem)
     {
         if (string.IsNullOrWhiteSpace(dat.TkHoanTen) || string.IsNullOrWhiteSpace(dat.TkHoanSo)

@@ -1,4 +1,6 @@
-﻿namespace DoAnNhom23.Module2.Models;
+﻿using DoAnNhom23.Module1.Enums;
+
+namespace DoAnNhom23.Module2.Models;
 
 // Chỉ đọc, đủ để quyết định và tính hóa đơn
 public record DatPhongTinhHoaDon(

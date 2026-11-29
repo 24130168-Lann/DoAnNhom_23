@@ -1,4 +1,6 @@
-﻿namespace khachSan;
+﻿using DoAnNhom23.Module1.Enums;
+
+namespace DoAnNhom23.Module3;
 /// <summary>
 /// bảng DAT_PHONG module 1 là nguồn của các trường cọc/hủy
 /// </summary>

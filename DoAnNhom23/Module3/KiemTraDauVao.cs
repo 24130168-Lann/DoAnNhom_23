@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 
 // kiem tra dữ liệu ầu vào của BC-01/BC-02(mục 7)
 public class KiemTraDauVao

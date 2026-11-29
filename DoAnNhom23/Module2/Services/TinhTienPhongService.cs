@@ -61,7 +61,7 @@ public static class TinhTienPhongService
             soDem, 0, soGioTre, tienDem, phuThu, cach);
     }
 
-    // làm tròn lên theo giờ (không có thời gian ân hạn - GC-3)
+    // làm tròn lên theo giờ 
     private static long LamTronLenGio(TimeSpan khoang)
         => (khoang.Ticks + TimeSpan.TicksPerHour - 1) / TimeSpan.TicksPerHour;
 

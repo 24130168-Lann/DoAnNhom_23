@@ -1,4 +1,6 @@
-﻿namespace khachSan;
+﻿using DoAnNhom23.Module1.Enums;
+
+namespace DoAnNhom23.Module3;
 public sealed class TinhCocGiuLai
 {
 
@@ -28,7 +30,7 @@ public sealed class TinhCocGiuLai
             continue;
          }
 
-         if (dp.TrangThai != TrangThaiDatPhong.DaHuy || dp.ThoiDiemCoc is null || dp.ThoiDiemHuy is null)
+         if (dp.TrangThai != TrangThaiDatPhong.DA_HUY || dp.ThoiDiemCoc is null || dp.ThoiDiemHuy is null)
          {
             continue;
          }
@@ -58,7 +60,7 @@ public sealed class TinhCocGiuLai
             continue;
          }
 
-         if (dp.TrangThai is not (TrangThaiDatPhong.DangO or TrangThaiDatPhong.DaTra) || dp.ThoiDiemCoc is null)
+         if (dp.TrangThai is not (TrangThaiDatPhong.DANG_O or TrangThaiDatPhong.DA_TRA) || dp.ThoiDiemCoc is null)
          {
             continue;
          }
@@ -81,7 +83,7 @@ public sealed class TinhCocGiuLai
    /// <param name="dp"></param>
    /// <returns></returns>
    public bool PhatHienTrungNguon(DatPhong dp)
-      => dp.TrangThai == TrangThaiDatPhong.DaHuy && dp.CacDong.Any(d => d.HuyLuc is not null);
+      => dp.TrangThai == TrangThaiDatPhong.DA_HUY && dp.CacDong.Any(d => d.HuyLuc is not null);
 
    /// <summary>
    /// Kiểm tra bất biến cọc/mốc thời gian của một đặt phòng(mục 7 và 11.3). Danh sách rỗng = hợp lệ
@@ -115,7 +117,7 @@ public sealed class TinhCocGiuLai
          ds.Add(new CanhBao(LoaiCanhBao.TienCocKhongHopLe, $"{nhan}: tong coc giu lai cua cac dong vuot tien coc.", dp.Id));
       }
 
-      if (dp.TrangThai == TrangThaiDatPhong.DaHuy && dp.ThoiDiemCoc is not null)
+      if (dp.TrangThai == TrangThaiDatPhong.DA_HUY && dp.ThoiDiemCoc is not null)
       {
          if (dp.ThoiDiemHuy is null)
          {
@@ -205,7 +207,7 @@ public sealed class TinhCocGiuLai
    }
 
    private static bool ThieuMocThoiGian(DatPhong dp)
-   => (dp.TrangThai == TrangThaiDatPhong.DaHuy && dp.ThoiDiemCoc is not null && dp.ThoiDiemHuy is null)
+   => (dp.TrangThai == TrangThaiDatPhong.DA_HUY && dp.ThoiDiemCoc is not null && dp.ThoiDiemHuy is null)
    || dp.CacDong.Any(d => d.CocGiuLai > 0 && d.HuyLuc is null);
    
 }

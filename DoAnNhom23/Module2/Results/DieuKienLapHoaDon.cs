@@ -5,5 +5,5 @@ namespace DoAnNhom23.Module2.Results;
 public record DieuKienLapHoaDon(
     bool DuDieuKien,
     LyDoChuaLapHoaDon LyDo,
-    IReadOnlyList<int> DongDangO,
-    IReadOnlyList<int> DongChuaNhan);
+    IReadOnlyList<long> DongDangO,
+    IReadOnlyList<long> DongChuaNhan);

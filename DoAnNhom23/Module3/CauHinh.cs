@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 
 // Bảng CAU_HINH: giờ nhận/trả chuẩn, ch dùng để tính mức tham chiếu
 public sealed class CauHinh

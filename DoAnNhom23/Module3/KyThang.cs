@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 
 // Kỳ tháng theo khoảng nửa [BatDau, KetThuc] .Tháng đang diễn ra bị cắt tại ThoiDiemBaoCao
 public readonly record struct KyThang(int Nam, int Thang, DateTime BatDau, DateTime KetThuc, DateTime ThoiDiemBaoCao)

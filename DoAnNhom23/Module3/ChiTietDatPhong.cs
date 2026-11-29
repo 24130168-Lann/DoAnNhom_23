@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 /// <summary>
 /// Bảng CHI_TIET_DAT_PHONG (một dòng phòng của một đặt phòng)
 /// </summary>

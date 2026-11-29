@@ -1,4 +1,5 @@
-﻿using DoAnNhom23.Module2.Enums;
+﻿using DoAnNhom23.Module1.Enums;
+using DoAnNhom23.Module2.Enums;
 
 namespace DoAnNhom23.Module2.Services;
 

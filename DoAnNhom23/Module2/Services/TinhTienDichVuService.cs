@@ -2,7 +2,7 @@
 
 namespace DoAnNhom23.Module2.Services;
 
-// Tổng tiền dịch vụ của một phòng (DV-03, DV-08)
+// Tổng tiền dịch vụ của một phòng
 public static class TinhTienDichVuService
 {
     public const int SoLuongToiThieu = 1;
@@ -26,7 +26,7 @@ public static class TinhTienDichVuService
         return tong;
     }
 
-    // số lượng là số nguyên từ 1 đến 99 (GC-8)
+    // số lượng là số nguyên từ 1 đến 99 
     public static void KiemTraSoLuong(int soLuong, string tenDichVu = "")
     {
         if (soLuong < SoLuongToiThieu || soLuong > SoLuongToiDa)

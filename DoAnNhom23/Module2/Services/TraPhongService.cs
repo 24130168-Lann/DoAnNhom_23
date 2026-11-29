@@ -3,7 +3,7 @@ using DoAnNhom23.Module2.Results;
 
 namespace DoAnNhom23.Module2.Services;
 
-// CO-03: check-out một dòng phòng
+// check-out một dòng phòng
 public static class TraPhongService
 {
     public const int ThoiGianDonMacDinhPhut = 30;
@@ -18,8 +18,7 @@ public static class TraPhongService
         if (!checkinThucTe.HasValue)
             throw new InvalidOperationException("Dòng phòng chưa check-in, không thể trả phòng.");
     }
-
-    // Giá phòng lấy từ giá đã chụp ở CHI_TIET_DAT_PHONG (TP-05)
+    
     public static KetQuaTraPhong Tinh(
         DateTime? checkinThucTe,
         DateTime? checkoutThucTe,
