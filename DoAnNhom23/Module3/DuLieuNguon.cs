@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 
 /// <summary>
 /// anh chup du lieu nguon dung cho 1 lan tinh bao cao

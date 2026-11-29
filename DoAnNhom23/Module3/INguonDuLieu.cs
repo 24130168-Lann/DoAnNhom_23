@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 /// <summary>
 /// Cổng đọc dữ lệu nguồn. Bản triển khai tật phải đọc toàn b dự liệu
 /// trong một Read transaction để tử so, mẫu số và các khoản tiền nất quán.

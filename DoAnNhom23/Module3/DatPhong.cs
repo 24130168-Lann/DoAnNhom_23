@@ -1,4 +1,4 @@
-﻿namespace khachSan;
+﻿namespace DoAnNhom23.Module3;
 /// <summary>
 /// bảng DAT_PHONG module 1 là nguồn của các trường cọc/hủy
 /// </summary>
